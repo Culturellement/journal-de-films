@@ -143,7 +143,7 @@ nav.menu a[aria-current="page"] .n{background:var(--panel)}
 .kpi .row .v{font-size:40px}
 a.kpi{text-decoration:none}
 a.kpi:hover{border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
-.mbars{display:flex;align-items:flex-end;gap:7px;height:84px;margin:22px 0 6px}
+.mbars{display:flex;align-items:flex-end;gap:7px;height:84px;margin:38px 0 6px}
 .mbars i{flex:1;background:#2a2138;opacity:.28;border-radius:2px;min-height:3px;position:relative}
 .mbars i.cur{opacity:1}
 .mbars i.cur::after{content:attr(data-v);position:absolute;top:-27px;left:50%;transform:translateX(-50%);background:#1d1726;color:#fff;font:600 11px var(--body);font-style:normal;padding:2px 7px;border-radius:10px}
@@ -1066,8 +1066,10 @@ function renderHome(){
   // cartes
   const box=$("homeKpis");box.replaceChildren();
   const now=new Date(),cy=FILMS.some(f=>f.y===now.getFullYear())?now.getFullYear():(ys[ys.length-1]||now.getFullYear());
-  const cm=cy===now.getFullYear()?now.getMonth()+1:12;
   const inY=FILMS.filter(f=>f.y===cy),pm=Array.from({length:12},(_,i)=>inY.filter(f=>f.m===i+1).length),mx=Math.max(1,...pm);
+  // mois mis en avant : le mois en cours, ou celui du dernier film vu s'il est encore vide
+  let cm=cy===now.getFullYear()?now.getMonth()+1:12;
+  if(!pm[cm-1]){const l=byRecent().find(f=>f.y===cy&&f.m);if(l)cm=l.m;}
   const bars=el("div",{class:"mbars"});pm.forEach((n,i)=>bars.append(el("i",{class:i+1===cm?"cur":null,"data-v":String(n),style:`height:${Math.max(3,n/mx*100)}%`})));
   const yc=el("a",{class:"kpi lav",href:"#/journal",onclick:()=>{S.years=new Set([cy]);S.ym=null;S.shown=40;update();}},el("h3",{},"Films vus",el("span",{},`en ${cy}`)),bars,
     el("div",{class:"mlab"},...["janv.","avr.","juil.","oct.","déc."].map(x=>el("span",{},x))),
@@ -1095,7 +1097,7 @@ $("wallShuffle").addEventListener("click",()=>{shuffleWall();renderHome();});
 /* ---------- recherche globale ---------- */
 const G={items:[],act:-1};
 function hit(t,q){const n=norm(t),i=n.indexOf(q);return i<0?-1:(i===0?0:(n[i-1]===" "?1:2));}
-function people(q){const m=new Map();FILMS.forEach(f=>{(f.dir||[]).forEach(p=>{if(hit(p,q)>=0){const o=m.get(p)||{name:p,k:"dir",n:0};o.n++;m.set(p,o);}});(f.cast||[]).forEach(p=>{if(hit(p,q)>=0){const o=m.get(p)||{name:p,k:"cast",n:0};o.n++;m.set(p,o);}});});
+function people(q){const m=new Map();FILMS.forEach(f=>{["dir","cast"].forEach(k=>(f[k]||[]).forEach(p=>{if(hit(p,q)>=0){const id=k+"|"+p,o=m.get(id)||{name:p,k,n:0};o.n++;m.set(id,o);}}));});
   return [...m.values()].sort((a,b)=>hit(a.name,q)-hit(b.name,q)||b.n-a.n);}
 function openPerson(p){FACETS.forEach(([k])=>S[k]=null);S[p.k]=p.name;S.q="";$("q").value="";S.shown=40;closeSearch(true);update();go("journal");}
 function renderSearch(){
