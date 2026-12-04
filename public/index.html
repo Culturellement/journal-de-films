@@ -780,47 +780,75 @@ $("fab").addEventListener("click",()=>openSheet(null));
 /* ---------- fiches enrichies (Wikidata) ---------- */
 // Cinéastes, casting, pays, sous-genres et thèmes viennent de Wikidata (données libres), cherchés depuis le navigateur.
 const WDF=[["dir","sDir"],["cast","sCast"],["co","sCo"],["sg","sSg"],["th","sTh"]];
-const FILMQ=new Set(["Q11424","Q24869","Q202866","Q93204","Q24862","Q506240","Q5398426","Q1259759","Q229390","Q20650540","Q526877","Q581714","Q117467246","Q226730","Q1261214","Q17517379","Q21191270"]);
+// Types Wikidata acceptés : une entrée « Série » ne peut correspondre qu'à une série, tout le reste qu'à un film.
+// Les épisodes de série ne sont jamais acceptés.
+const FILM_T=new Set(["Q11424","Q24869","Q202866","Q93204","Q24862","Q506240","Q229390","Q20650540","Q226730","Q1261214","Q17517379"]);
+const SERIES_T=new Set(["Q5398426","Q1259759","Q526877","Q581714","Q117467246","Q117467240"]);
 const SG_SKIP=new Set(["film","film dramatique","drame","comedie","film comique","comedie dramatique","film de fiction","fiction","oeuvre de fiction","long metrage","feature film","drama film","comedy film"]);
 const cap=x=>x?x[0].toUpperCase()+x.slice(1):x;
 async function wdApi(params){const r=await fetch("https://www.wikidata.org/w/api.php?"+new URLSearchParams({format:"json",origin:"*",...params}));if(!r.ok)throw new Error("wikidata "+r.status);return r.json();}
-async function sparql(q){const r=await fetch("https://query.wikidata.org/sparql?format=json&query="+encodeURIComponent(q));if(!r.ok)throw new Error("sparql "+r.status);return r.json();}
+// Le service SPARQL limite le débit (429) : on patiente et on réessaie au lieu d'arrêter toute la complétion.
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function sparql(q){
+  for(let n=0;;n++){const r=await fetch("https://query.wikidata.org/sparql?format=json&query="+encodeURIComponent(q));
+    if(r.ok)return r.json();
+    if((r.status===429||r.status>=500)&&n<4){await wait((parseInt(r.headers.get("retry-after"),10)||5*(n+1))*1000);continue;}
+    throw new Error("sparql "+r.status);}
+}
 const qid=u=>String(u).split("/").pop();
+// Étape 1 : types et années de tous les candidats (requête légère, jusqu'à 50 éléments).
 async function wdCandidates(list){
   const ids=list.filter(q=>/^Q\d+$/.test(q));if(!ids.length)return new Map();
-  const j=await sparql(`SELECT ?item ?k ?v ?vLabel ?yr WHERE { VALUES ?item { ${ids.map(q=>"wd:"+q).join(" ")} }
+  const j=await sparql(`SELECT ?item ?k ?v ?yr WHERE { VALUES ?item { ${ids.map(q=>"wd:"+q).join(" ")} }
     { ?item wdt:P31 ?v. BIND("P31" AS ?k) } UNION { ?item wdt:P577 ?d. BIND(YEAR(?d) AS ?yr) BIND("P577" AS ?k) }
-    UNION { ?item wdt:P57 ?v. BIND("dir" AS ?k) } UNION { ?item wdt:P495 ?v. BIND("co" AS ?k) }
-    UNION { ?item wdt:P136 ?v. BIND("sg" AS ?k) } UNION { ?item wdt:P921 ?v. BIND("th" AS ?k) }
-    SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en,mul". } }`);
-  const m=new Map(ids.map(q=>[q,{types:new Set(),years:[],dir:[],co:[],sg:[],th:[]}]));
+    UNION { ?item wdt:P580 ?d. BIND(YEAR(?d) AS ?yr) BIND("P580" AS ?k) } }`);
+  const m=new Map(ids.map(q=>[q,{types:new Set(),years:[],start:[]}]));
   for(const b of j.results.bindings){const e=m.get(qid(b.item.value));if(!e)continue;const k=b.k.value;
     if(k==="P31")e.types.add(qid(b.v.value));
-    else if(k==="P577"){if(b.yr)e.years.push(parseInt(b.yr.value,10));}
-    else{const l=b.vLabel&&b.vLabel.value;if(l&&!/^Q\d+$/.test(l)&&!e[k].includes(l))e[k].push(l);}}
+    else if(b.yr)(k==="P577"?e.years:e.start).push(parseInt(b.yr.value,10));}
   return m;
 }
-async function wdSearch(q,lang){const j=await wdApi({action:"wbsearchentities",search:q,language:lang,uselang:"fr",type:"item",limit:"7"});return (j.search||[]).map(s=>s.id);}
+// Étape 2 : cinéastes, pays, genres et thèmes du seul élément retenu.
+async function wdDetails(id){
+  const j=await sparql(`SELECT ?k ?vLabel WHERE { BIND(wd:${id} AS ?item)
+    { ?item wdt:P57 ?v. BIND("dir" AS ?k) } UNION { ?item wdt:P495 ?v. BIND("co" AS ?k) }
+    UNION { ?item wdt:P136 ?v. BIND("sg" AS ?k) } UNION { ?item wdt:P921 ?v. BIND("th" AS ?k) }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en,mul". } }`);
+  const e={dir:[],co:[],sg:[],th:[]};
+  for(const b of j.results.bindings){const k=b.k.value,l=b.vLabel&&b.vLabel.value;if(l&&!/^Q\d+$/.test(l)&&!e[k].includes(l))e[k].push(l);}
+  return e;
+}
+// 50 résultats (le maximum de l'API) : les titres courts ou courants (Her, Up, M…) sont souvent loin dans la liste.
+async function wdSearch(q,lang){const j=await wdApi({action:"wbsearchentities",search:q,language:lang,uselang:"fr",type:"item",limit:"50"});return (j.search||[]).map(s=>s.id);}
+// Dernier recours : recherche plein texte limitée aux films ou aux séries (retrouve par ex. « M » de Fritz Lang).
+async function wdSearchFT(q,series){const t=[...(series?SERIES_T:FILM_T)].map(x=>"P31="+x).join("|");
+  const j=await wdApi({action:"query",list:"search",srsearch:`${q} haswbstatement:${t}`,srlimit:"50"});return ((j.query&&j.query.search)||[]).map(s=>s.title);}
 function wdPick(f,list,m){
+  const series=f.ty==="Série",ok=series?SERIES_T:FILM_T;
   let best=null,bs=-1e9;
-  list.forEach((q,i)=>{const e=m.get(q);if(!e||![...e.types].some(t=>FILMQ.has(t)))return;
-    const y=e.years.length?Math.min(...e.years):null;let s=-i;
-    if(f.ry){if(y==null)s-=20;else{const d=Math.abs(y-f.ry);if(d>1)return;s+=d?10:20;}}
-    if(s>bs){bs=s;best=[q,e];}});
+  list.forEach((q,i)=>{const e=m.get(q);if(!e||![...e.types].some(t=>ok.has(t)))return;
+    const ys=e.years.length?e.years:(series?e.start:[]);const y=ys.length?Math.min(...ys):null;let s=-i;
+    if(f.ry){if(y==null)s-=20;
+      else if(series){if(y>f.ry+1)return;s+=f.ry-y<=1?20:10;}
+      else{const d=Math.abs(y-f.ry);if(d>1)return;s+=d?10:20;}}
+    if(s>bs){bs=s;best=q;}});
   return best;
 }
 async function wdMatch(f){
   const full=(f.t||"").trim(),base=full.replace(/\s*\([^)]*\)\s*$/,"").trim(),m=full.match(/\(([^)]+)\)\s*$/);
   if(!base)return null;
-  const tries=[[base,"fr"],[base,"en"]];if(m&&!/^\d{4}$/.test(m[1]))tries.push([m[1],"en"]);
-  for(const[q,lang]of tries){const list=await wdSearch(q,lang);if(!list.length)continue;
-    const hit=wdPick(f,list,await wdCandidates(list));if(!hit)continue;
-    const[id,e]=hit;
+  const tries=[[base,"fr"],[base,"en"]];
+  const plain=base.replace(/[!?.…]+/g," ").replace(/\s+/g," ").trim();if(plain&&plain!==base)tries.push([plain,"fr"]);
+  if(m&&!/^\d{4}$/.test(m[1])&&!/^saison\b/i.test(m[1]))tries.push([m[1],"en"]);
+  tries.push([base,"ft"]);
+  for(const[q,lang]of tries){const list=lang==="ft"?await wdSearchFT(q,f.ty==="Série"):await wdSearch(q,lang);if(!list.length)continue;
+    const id=wdPick(f,list,await wdCandidates(list));if(!id)continue;
+    const e=await wdDetails(id);
     const cl=await wdApi({action:"wbgetclaims",entity:id,property:"P161"});
     const castIds=((cl.claims&&cl.claims.P161)||[]).filter(c=>c.rank!=="deprecated"&&c.mainsnak&&c.mainsnak.datavalue).map(c=>c.mainsnak.datavalue.value.id).filter((x,i,a)=>x&&a.indexOf(x)===i).slice(0,8);
     let cast=[];
-    if(castIds.length){const lj=await wdApi({action:"wbgetentities",ids:castIds.join("|"),props:"labels",languages:"fr|en",languagefallback:"1"});
-      cast=castIds.map(q=>{const l=(lj.entities&&lj.entities[q]&&lj.entities[q].labels)||{};return (l.fr||l.en||Object.values(l)[0]||{}).value;}).filter(Boolean);}
+    if(castIds.length){const lj=await wdApi({action:"wbgetentities",ids:castIds.join("|"),props:"labels",languages:"fr|en|mul",languagefallback:"1"});
+      cast=castIds.map(q=>{const l=(lj.entities&&lj.entities[q]&&lj.entities[q].labels)||{};return (l.fr||l.en||l.mul||Object.values(l)[0]||{}).value;}).filter(Boolean);}
     const g=norm(f.g||"");
     return {wd:id,dir:e.dir,cast,co:e.co,sg:e.sg.filter(x=>!SG_SKIP.has(norm(x))&&norm(x)!==g).map(cap),th:e.th.map(cap)};
   }

@@ -13,7 +13,7 @@ function allowed(req) {
 
 // Tag du dernier import (public/lbx-import.json). Une fois appliqué, on ne relit plus le fichier.
 // Pour un futur import : déposer le nouveau fichier et mettre son tag ici.
-const IMPORT_TAG = "letterboxd-2026-11-16";
+const IMPORT_TAG = "wikidata-reset-2026-12-04";
 
 const norm = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -31,7 +31,11 @@ async function applyImport(state, req) {
   await store().setJSON(`backup/avant-${imp.tag}`, state);
   const films = state.films;
   const byId = new Map(films.map((f) => [f.id, f]));
-  for (const fx of imp.fixes || []) { const f = byId.get(fx.id); if (f) Object.assign(f, fx.set); }
+  for (const fx of imp.fixes || []) {
+    const f = byId.get(fx.id); if (!f) continue;
+    Object.assign(f, fx.set);
+    for (const k of fx.unset || []) delete f[k]; // ex. remettre une fiche Wikidata à zéro
+  }
   for (const u of imp.updates || []) {
     const f = byId.get(u.id); if (!f) continue;
     if (u.r && !f.r) f.r = u.r;
