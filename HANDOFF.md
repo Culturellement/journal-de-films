@@ -1,6 +1,6 @@
 # Passation du projet Hors-champ (Journal de films)
 
-Ce document permet à une personne qui découvre le projet, ou à un assistant comme ChatGPT, de le reprendre sans autre contexte. Il décrit ce qu'est le site, comment il est construit, où sont les données, comment le déployer sur Cloudflare et pourquoi certaines décisions ont été prises.
+Ce document permet à une personne qui découvre le projet, ou à un assistant de code comme Claude, de le reprendre sans autre contexte. Il décrit ce qu'est le site, comment il est construit, où sont les données, comment le déployer sur Cloudflare et pourquoi certaines décisions ont été prises.
 
 ## 1. En bref
 
@@ -19,7 +19,7 @@ wrangler.jsonc                    configuration Cloudflare (nom, KV, fichiers st
 scripts/migrer-depuis-netlify.mjs copie unique des données Netlify vers Cloudflare
 .dev.vars.example                 modèle du code de modification pour le développement local
 netlify/, netlify.toml            ancienne version Netlify, à supprimer une fois la migration validée
-AGENTS.md                         consignes courtes pour un assistant de code (ChatGPT/Codex)
+CLAUDE.md, AGENTS.md              consignes courtes pour un assistant de code (Claude Code lit CLAUDE.md)
 ```
 
 ## 3. Architecture
