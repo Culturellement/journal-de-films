@@ -1045,9 +1045,9 @@ function wallFilms(){
 const nb=n=>n.toLocaleString("fr-FR").replace(/\s/g," ");
 function renderHome(){
   if(PAGE!=="accueil")return;
-  // mur : 3 rangées de 12 cases, deux grandes affiches et quelques cases vides
+  // mur : 3 rangées de 12 cases pleines, dont deux grandes affiches (2 × 2)
   const wall=$("wall");wall.replaceChildren();
-  const films=wallFilms(),BIG=new Set([0,13]),EMPTY=new Set([5,10,18,23]);let k=0;
+  const films=wallFilms(),BIG=new Set([0,13]),EMPTY=new Set();let k=0;
   for(let i=0;i<30;i++){
     if(EMPTY.has(i)){wall.append(el("div",{"aria-hidden":"true"}));continue;}
     const f=films[k++];if(!f){wall.append(el("div",{"aria-hidden":"true"}));continue;}
